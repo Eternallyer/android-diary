@@ -2,6 +2,7 @@ package com.androiddiary.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.database.SQLException;
 import android.graphics.Color;
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
     private static final String[] MOODS = {"", "开心", "平静", "疲惫", "低落"};
 
     private DiaryStore store;
+    private DiaryFiles files;
     private LinearLayout root;
     private LinearLayout entries;
     private ScrollView homeScroll;
@@ -64,6 +66,11 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new DiaryStore(this);
+        files = new DiaryFiles(this, () -> {
+            keyword = "";
+            listScroll = 0;
+            showHome();
+        }, state);
         if (state != null) {
             keyword = state.getString("keyword", "");
             listScroll = state.getInt("listScroll");
@@ -88,6 +95,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        files.saveState(state);
         state.putString("keyword", keyword);
         state.putInt("listScroll", activeEntry == null ? homeScroll.getScrollY() : listScroll);
         if (activeEntry != null) {
@@ -102,8 +110,15 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        files.close();
         store.close();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        files.receive(requestCode, resultCode, data);
     }
 
     private void showHome() {
@@ -114,9 +129,13 @@ public final class MainActivity extends Activity {
         heading.setPadding(dp(24), dp(22), dp(24), dp(12));
         root.addView(heading);
         heading.addView(label(formatDate(System.currentTimeMillis()), 13, GREEN, false));
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(titleRow);
         TextView title = label("一页日记", 34, INK, true);
         markHeading(title);
-        heading.addView(title);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
+        titleRow.addView(button("日记文件", PALE_GREEN, GREEN, files::showOptions));
 
         EditText search = field("搜索标题或正文", 16, true, 120);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -265,7 +284,7 @@ public final class MainActivity extends Activity {
         page.addView(moodButton);
         updateMood();
 
-        titleInput = field("标题（可选）", 23, true, 120);
+        titleInput = field("标题（可选）", 23, true, DiaryArchive.TITLE_LIMIT);
         titleInput.setTypeface(Typeface.SERIF, Typeface.BOLD);
         titleInput.setText(entry.title());
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -273,7 +292,7 @@ public final class MainActivity extends Activity {
         titleParams.bottomMargin = dp(10);
         page.addView(titleInput, titleParams);
 
-        bodyInput = field("写下今天发生的事……", 17, false, 100_000);
+        bodyInput = field("写下今天发生的事……", 17, false, DiaryArchive.BODY_LIMIT);
         bodyInput.setMinHeight(dp(220));
         bodyInput.setLineSpacing(dp(4), 1f);
         bodyInput.setText(entry.body());

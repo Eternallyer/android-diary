@@ -6,6 +6,11 @@
         android:icon="@drawable/ic_diary"
         android:label="一页日记"
         android:theme="@style/DiaryTheme">
+        <provider
+            android:name="com.androiddiary.app.ArchiveShareProvider"
+            android:authorities="${applicationId}.archives"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name="com.androiddiary.app.MainActivity"
             android:enableOnBackInvokedCallback="false"

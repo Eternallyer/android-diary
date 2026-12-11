@@ -55,17 +55,51 @@ final class DiaryStore extends SQLiteOpenHelper {
     }
 
     void save(Entry entry) {
-        ContentValues values = new ContentValues();
-        values.put("title", entry.title());
-        values.put("body", entry.body());
-        values.put("mood", entry.mood());
-        values.put("created_at", entry.createdAt());
+        ContentValues values = valuesFor(entry);
         SQLiteDatabase database = getWritableDatabase();
         if (entry.id() == 0) {
             database.insertOrThrow(TABLE, null, values);
         } else if (database.update(TABLE, values, "id = ?", new String[]{Long.toString(entry.id())}) == 0) {
             throw new SQLiteException("Diary entry is missing");
         }
+    }
+
+    int importEntries(List<Entry> entries) {
+        SQLiteDatabase database = getWritableDatabase();
+        int added = 0;
+        database.beginTransaction();
+        try {
+            for (Entry entry : entries) {
+                // External files have no diary creation timestamp. Match their text across imports.
+                String selection = "title = ? AND body = ? AND mood = ?";
+                String[] args = {entry.title(), entry.body(), entry.mood()};
+                if (entry.createdAt() > 0) {
+                    selection += " AND created_at = ?";
+                    args = new String[]{entry.title(), entry.body(), entry.mood(), Long.toString(entry.createdAt())};
+                }
+                try (Cursor duplicate = database.query(TABLE, new String[]{"id"}, selection,
+                        args, null, null, null, "1")) {
+                    if (duplicate.moveToFirst()) continue;
+                }
+                ContentValues values = valuesFor(entry);
+                if (entry.createdAt() == 0) values.put("created_at", System.currentTimeMillis());
+                database.insertOrThrow(TABLE, null, values);
+                added++;
+            }
+            database.setTransactionSuccessful();
+            return added;
+        } finally {
+            database.endTransaction();
+        }
+    }
+
+    private static ContentValues valuesFor(Entry entry) {
+        ContentValues values = new ContentValues();
+        values.put("title", entry.title());
+        values.put("body", entry.body());
+        values.put("mood", entry.mood());
+        values.put("created_at", entry.createdAt());
+        return values;
     }
 
     void delete(long id) {
